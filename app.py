@@ -1,77 +1,100 @@
+import html
+import re
 import joblib
-import pandas as pd
-import matplotlib.pyplot as plt
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import GridSearchCV
-from sklearn.pipeline import Pipeline
-from sklearn.metrics import accuracy_score, classification_report, ConfusionMatrixDisplay
+import nltk
+import streamlit as st
+from nltk.corpus import stopwords
+from nltk.stem import WordNetLemmatizer
 
-# 1. BEFORE: Baseline Logistic Regression (trained on X_train_tfidf)
-baseline_lr = models["Logistic Regression"]
-y_train_base = baseline_lr.predict(X_train_tfidf)
-y_test_base = baseline_lr.predict(X_test_tfidf)
+# Must be the first Streamlit command
+st.set_page_config(
+    page_title="SDG 9: SMS Spam Detector",
+    page_icon="📱",
+    layout="centered",
+)
 
-# 2. AFTER: Tuned Logistic Regression (uses the same X_train and X_test—no re-cleaning!)
-pipe = Pipeline([
-    ("tfidf", TfidfVectorizer(ngram_range=(1, 2))),
-    ("clf", LogisticRegression(max_iter=1000, class_weight="balanced", random_state=42)),
-])
+# --- UI Header & Problem Description ---
+st.title("📱 SMS Spam Detection System")
+st.subheader("Selected SDG: UN SDG 9 — Industry, Innovation and Infrastructure")
 
-param_grid = {
-    "tfidf__max_features": [3000, 5000, 8000],
-    "clf__C": [0.1, 1, 10, 50],
-}
+st.markdown(
+    """
+    **Problem Description:** Mobile telecommunications networks are critical digital infrastructure, 
+    yet unsolicited SMS spam and phishing messages degrade service reliability, waste network 
+    resources, and expose mobile users to security threats. This NLP application automatically 
+    classifies SMS text messages as **Legitimate (Ham)** or **Spam** using TF-IDF feature 
+    extraction and a tuned Logistic Regression classifier.
+    """
+)
 
-grid = GridSearchCV(pipe, param_grid, scoring="f1", cv=5, n_jobs=-1)
-grid.fit(X_train, y_train)
+st.info(
+    "**User Instructions:** Type or paste an SMS text message into the input area below, "
+    "then click **Analyze Message** to predict whether the message is legitimate or spam."
+)
 
-y_train_tuned = grid.predict(X_train)
-y_test_tuned = grid.predict(X_test)
+# --- Load Saved Vectorizer & Model ---
+@st.cache_resource
+def load_artifacts():
+    model = joblib.load("model.joblib")
+    vectorizer = joblib.load("vectorizer.joblib")
+    return model, vectorizer
 
-# 3. Train vs. Test Accuracy Table
-acc_df = pd.DataFrame([
-    {
-        "Stage": "Before (Baseline LR)",
-        "Train Accuracy": round(accuracy_score(y_train, y_train_base), 4),
-        "Test Accuracy": round(accuracy_score(y_test, y_test_base), 4),
-    },
-    {
-        "Stage": "After (Tuned LR)",
-        "Train Accuracy": round(accuracy_score(y_train, y_train_tuned), 4),
-        "Test Accuracy": round(accuracy_score(y_test, y_test_tuned), 4),
-    },
-]).set_index("Stage")
-
-print("Best Parameters:", grid.best_params_)
-print("\n=== ACCURACY COMPARISON (BEFORE vs. AFTER) ===")
-print(acc_df)
-
-# 4. Detailed Classification Reports
-print("\n=== BEFORE: BASELINE LOGISTIC REGRESSION ===")
-print(classification_report(y_test, y_test_base, target_names=["Ham", "Spam"]))
-
-print("=== AFTER: TUNED LOGISTIC REGRESSION ===")
-print(classification_report(y_test, y_test_tuned, target_names=["Ham", "Spam"]))
-
-# 5. Side-by-Side Confusion Matrices
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
-for ax, preds, title in zip(
-    axes,
-    [y_test_base, y_test_tuned],
-    ["Before: Baseline LR", "After: Tuned LR"]
-):
-    ConfusionMatrixDisplay.from_predictions(
-        y_test, preds, display_labels=["Ham", "Spam"], cmap="Blues", ax=ax, colorbar=False
+try:
+    model, vectorizer = load_artifacts()
+except FileNotFoundError:
+    st.error(
+        "Required model files (`model.joblib` and `vectorizer.joblib`) were not found. "
+        "Please ensure both files are uploaded to the root of your GitHub repository."
     )
-    ax.set_title(title, fontweight="bold")
+    st.stop()
 
-plt.tight_layout()
-plt.show()
+# --- Load NLTK Tools ---
+@st.cache_resource
+def load_nlp_tools():
+    nltk.download("stopwords", quiet=True)
+    nltk.download("wordnet", quiet=True)
+    nltk.download("omw-1.4", quiet=True)
+    return set(stopwords.words("english")), WordNetLemmatizer()
 
-# 6. Export Final Model & Vectorizer for Streamlit
-final_vectorizer = grid.best_estimator_.named_steps["tfidf"]
-final_model = grid.best_estimator_.named_steps["clf"]
+stop_words, lemmatizer = load_nlp_tools()
 
-joblib.dump(final_model, "model.joblib")
-joblib.dump(final_vectorizer, "vectorizer.joblib")
+# --- Identical Preprocessing Pipeline from Training ---
+def clean_text(text: str) -> str:
+    text = html.unescape(text)
+    text = text.lower()
+    text = re.sub(r"http\S+|www\S+|https\S+|\b\w+\.(?:com|co\.uk|net|org)\b", " urltoken ", text)
+    text = re.sub(r"<.*?>", " ", text)
+    text = re.sub(r"[£$€]\s*\d+(?:[.,]\d+)?", " currencytoken ", text)
+    text = re.sub(r"\b\d{7,}\b", " phonetoken ", text)
+    text = re.sub(r"\b\d{4,6}\b", " shortcodetoken ", text)
+    text = re.sub(r"\d+", " numtoken ", text)
+    text = re.sub(r"[^a-z\s]", " ", text)
+    tokens = [lemmatizer.lemmatize(w) for w in text.split() if w not in stop_words]
+    return " ".join(tokens)
+
+# --- Interactive Input & Prediction ---
+user_input = st.text_area(
+    label="Enter or paste SMS text:",
+    height=150,
+    placeholder="e.g., URGENT! You have won a £1,000 cash prize. Call 09061701461 now to claim!",
+)
+
+if st.button("Analyze Message", type="primary"):
+    if not user_input or not user_input.strip():
+        st.warning("⚠️ Please enter or paste an SMS message before submitting.")
+    else:
+        cleaned = clean_text(user_input)
+        features = vectorizer.transform([cleaned])
+        prediction = model.predict(features)[0]
+
+        confidence_str = ""
+        if hasattr(model, "predict_proba"):
+            proba = model.predict_proba(features)[0]
+            confidence_str = f" (Confidence: **{max(proba) * 100:.2f}%**)"
+
+        st.divider()
+        st.subheader("Prediction Result")
+        if prediction == 1:
+            st.error(f"🚨 **Spam Message Detected**{confidence_str}")
+        else:
+            st.success(f"✅ **Legitimate Message (Ham)**{confidence_str}")
