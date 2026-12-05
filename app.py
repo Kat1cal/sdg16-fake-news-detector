@@ -97,9 +97,10 @@ if st.button("Analyze Message", type="primary"):
         # Display exact probabilities for both classes
         if hasattr(model, "predict_proba"):
             proba = model.predict_proba(features)[0]
+            confidence_str = f" (Confidence: **{max(proba) * 100:.2f}%**)"
             ham_prob = proba[0] * 100
             spam_prob = proba[1] * 100
-
+            
             st.markdown("#### Class Probabilities")
             col1, col2 = st.columns(2)
             col1.metric("Legitimate (Ham)", f"{ham_prob:.2f}%")
