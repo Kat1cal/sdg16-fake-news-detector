@@ -71,6 +71,7 @@ def clean_text(text: str) -> str:
     return " ".join(tokens)
 
 # --- Interactive Input & Prediction ---
+# --- Interactive Input & Prediction ---
 user_input = st.text_area(
     label="Enter or paste SMS text:",
     height=150,
@@ -85,14 +86,23 @@ if st.button("Analyze Message", type="primary"):
         features = vectorizer.transform([cleaned])
         prediction = model.predict(features)[0]
 
-        confidence_str = ""
-        if hasattr(model, "predict_proba"):
-            proba = model.predict_proba(features)[0]
-            confidence_str = f" (Confidence: **{max(proba) * 100:.2f}%**)"
-
         st.divider()
         st.subheader("Prediction Result")
+
         if prediction == 1:
-            st.error(f"🚨 **Spam Message Detected**{confidence_str}")
+            st.error("🚨 **Spam Message Detected**")
         else:
-            st.success(f"✅ **Legitimate Message (Ham)**{confidence_str}")
+            st.success("✅ **Legitimate Message (Ham)**")
+
+        # Display exact probabilities for both classes
+        if hasattr(model, "predict_proba"):
+            proba = model.predict_proba(features)[0]
+            ham_prob = proba[0] * 100
+            spam_prob = proba[1] * 100
+
+            st.markdown("#### Class Probabilities")
+            col1, col2 = st.columns(2)
+            col1.metric("Legitimate (Ham)", f"{ham_prob:.2f}%")
+            col2.metric("Spam", f"{spam_prob:.2f}%")
+
+            st.progress(float(proba[1]), text=f"Spam Probability: {spam_prob:.2f}%")
