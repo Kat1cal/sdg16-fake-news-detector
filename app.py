@@ -1,96 +1,77 @@
-import re
 import joblib
-import nltk
-import streamlit as st
-from nltk.corpus import stopwords
-from nltk.stem import WordNetLemmatizer
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import Pipeline
+from sklearn.metrics import accuracy_score, classification_report, ConfusionMatrixDisplay
 
-# Download required NLTK resources quietly for Streamlit Cloud
-nltk.download("stopwords", quiet=True)
-nltk.download("wordnet", quiet=True)
-nltk.download("omw-1.4", quiet=True)
+# 1. BEFORE: Baseline Logistic Regression (trained on X_train_tfidf)
+baseline_lr = models["Logistic Regression"]
+y_train_base = baseline_lr.predict(X_train_tfidf)
+y_test_base = baseline_lr.predict(X_test_tfidf)
 
-# Page configuration
-st.set_page_config(
-    page_title="SDG 16: Fake News Detector",
-    page_icon="📰",
-    layout="centered"
-)
+# 2. AFTER: Tuned Logistic Regression (uses the same X_train and X_test—no re-cleaning!)
+pipe = Pipeline([
+    ("tfidf", TfidfVectorizer(ngram_range=(1, 2))),
+    ("clf", LogisticRegression(max_iter=1000, class_weight="balanced", random_state=42)),
+])
 
-# Load saved model and TF-IDF vectorizer
-@st.cache_resource
-def load_artifacts():
-    model = joblib.load("model.joblib")
-    vectorizer = joblib.load("vectorizer.joblib")
-    return model, vectorizer
+param_grid = {
+    "tfidf__max_features": [3000, 5000, 8000],
+    "clf__C": [0.1, 1, 10, 50],
+}
 
-try:
-    model, vectorizer = load_artifacts()
-except FileNotFoundError:
-    st.error(
-        "Model files (`model.joblib` or `vectorizer.joblib`) were not found. "
-        "Ensure both files are in the same directory as `app.py`."
+grid = GridSearchCV(pipe, param_grid, scoring="f1", cv=5, n_jobs=-1)
+grid.fit(X_train, y_train)
+
+y_train_tuned = grid.predict(X_train)
+y_test_tuned = grid.predict(X_test)
+
+# 3. Train vs. Test Accuracy Table
+acc_df = pd.DataFrame([
+    {
+        "Stage": "Before (Baseline LR)",
+        "Train Accuracy": round(accuracy_score(y_train, y_train_base), 4),
+        "Test Accuracy": round(accuracy_score(y_test, y_test_base), 4),
+    },
+    {
+        "Stage": "After (Tuned LR)",
+        "Train Accuracy": round(accuracy_score(y_train, y_train_tuned), 4),
+        "Test Accuracy": round(accuracy_score(y_test, y_test_tuned), 4),
+    },
+]).set_index("Stage")
+
+print("Best Parameters:", grid.best_params_)
+print("\n=== ACCURACY COMPARISON (BEFORE vs. AFTER) ===")
+print(acc_df)
+
+# 4. Detailed Classification Reports
+print("\n=== BEFORE: BASELINE LOGISTIC REGRESSION ===")
+print(classification_report(y_test, y_test_base, target_names=["Ham", "Spam"]))
+
+print("=== AFTER: TUNED LOGISTIC REGRESSION ===")
+print(classification_report(y_test, y_test_tuned, target_names=["Ham", "Spam"]))
+
+# 5. Side-by-Side Confusion Matrices
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+for ax, preds, title in zip(
+    axes,
+    [y_test_base, y_test_tuned],
+    ["Before: Baseline LR", "After: Tuned LR"]
+):
+    ConfusionMatrixDisplay.from_predictions(
+        y_test, preds, display_labels=["Ham", "Spam"], cmap="Blues", ax=ax, colorbar=False
     )
-    st.stop()
+    ax.set_title(title, fontweight="bold")
 
-# Text preprocessing (must match your training notebook)
-stop_words = set(stopwords.words("english"))
-lemmatizer = WordNetLemmatizer()
+plt.tight_layout()
+plt.show()
 
-def clean_text(text: str) -> str:
-    text = text.lower()
-    text = re.sub(r"http\S+|www\S+|https\S+", "", text)   # Remove URLs
-    text = re.sub(r"<.*?>", "", text)                     # Remove HTML tags
-    text = re.sub(r"[^a-z\s]", "", text)                  # Keep letters & spaces only
-    tokens = text.split()
-    tokens = [lemmatizer.lemmatize(w) for w in tokens if w not in stop_words]
-    return " ".join(tokens)
+# 6. Export Final Model & Vectorizer for Streamlit
+final_vectorizer = grid.best_estimator_.named_steps["tfidf"]
+final_model = grid.best_estimator_.named_steps["clf"]
 
-# --- UI Layout (Section 5 Requirements) ---
-st.title("📰 Fake News Detection System")
-st.subheader("Aligned with UN SDG 16: Peace, Justice and Strong Institutions")
-
-st.markdown(
-    """
-    **Problem Description:** Online misinformation and fabricated news articles undermine 
-    public trust, distort democratic processes, and threaten institutional integrity. This NLP 
-    application classifies news headlines and articles as **Real News** or **Fake News** using 
-    TF-IDF feature extraction and a trained machine learning classifier.
-    """
-)
-
-st.info(
-    "**Instructions:** Paste a news headline, article excerpt, or full news text into the box below, "
-    "then click **Analyze News** to check whether it is classified as Real or Fake."
-)
-
-user_input = st.text_area(
-    label="Enter or paste news text here:",
-    height=200,
-    placeholder="Paste a news headline or article body here..."
-)
-
-if st.button("Analyze News", type="primary"):
-    # Basic handling for empty or whitespace-only input
-    if not user_input or not user_input.strip():
-        st.warning("⚠️ Please enter or paste some news text before clicking Analyze News.")
-    else:
-        cleaned = clean_text(user_input)
-        features = vectorizer.transform([cleaned])
-        prediction = model.predict(features)[0]
-
-        # Optional confidence score if the chosen classifier supports predict_proba
-        confidence_text = ""
-        if hasattr(model, "predict_proba"):
-            proba = model.predict_proba(features)[0]
-            confidence = max(proba) * 100
-            confidence_text = f" (Confidence: **{confidence:.2f}%**)"
-
-        st.divider()
-        st.subheader("Prediction Result")
-
-        # WELFake target mapping: 1 = Real News, 0 = Fake News
-        if prediction == 1:
-            st.success(f"✅ **Real News**{confidence_text}")
-        else:
-            st.error(f"🚨 **Fake News**{confidence_text}")
+joblib.dump(final_model, "model.joblib")
+joblib.dump(final_vectorizer, "vectorizer.joblib")
