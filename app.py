@@ -14,14 +14,12 @@ st.set_page_config(
 )
 
 # --- UI Header & Problem Description ---
-st.title("📱 SMS Spam Detection System")
-st.subheader("Selected SDG: UN SDG 9 — Industry, Innovation and Infrastructure")
-
+st.title("📱 SMS Spam Detection")
 st.markdown(
     """
-    **Problem Description:** Mobile telecommunications networks are critical digital infrastructure, 
-    yet unsolicited SMS spam and phishing messages degrade service reliability, waste network 
-    resources, and expose mobile users to security threats. This NLP application automatically 
+    **Problem Description:** Mobile telecommunications networks are one of the critical digital infrastructure 
+    prone to SMS spam and phising message where is highly exposable to mobile users in terms of securit threats.
+    This NLP application automatically 
     classifies SMS text messages as **Legitimate (Ham)** or **Spam** using TF-IDF feature 
     extraction and a tuned Logistic Regression classifier.
     """
