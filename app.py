@@ -15,6 +15,7 @@ st.set_page_config(
 
 # --- UI Header & Problem Description ---
 st.title("📱 SMS Spam Detection")
+st.subheader("SDG: UN SDG 9 — Industry, Innovation and Infrastructure")
 st.markdown(
     """
     **Problem Description:** Mobile telecommunications networks are one of the critical digital infrastructure 
