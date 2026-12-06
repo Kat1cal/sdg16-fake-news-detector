@@ -88,8 +88,6 @@ if st.button("Analyze Message", type="primary"):
         st.warning("⚠️ Please enter or paste an SMS message before submitting.")
     else:
         cleaned = clean_text(user_input)
-        st.caption(f"Cleaned text: {cleaned}")
-        st.caption(f"Pipeline steps: {pipeline.named_steps}")
         prediction = pipeline.predict([cleaned])[0]
         proba = pipeline.predict_proba([cleaned])[0]
         ham_prob, spam_prob = proba[0] * 100, proba[1] * 100
