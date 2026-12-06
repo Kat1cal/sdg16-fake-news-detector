@@ -91,4 +91,18 @@ if st.button("Analyze Message", type="primary"):
         prediction = pipeline.predict([cleaned])[0]
         proba = pipeline.predict_proba([cleaned])[0]
         ham_prob, spam_prob = proba[0] * 100, proba[1] * 100
-        confidence = max(ham_prob,
+        confidence = max(ham_prob, spam_prob)
+
+        st.divider()
+        st.subheader("Prediction Result")
+
+        if prediction == 1:
+            st.error(f"🚨 **Spam Message Detected** (Confidence: **{confidence:.2f}%**)")
+        else:
+            st.success(f"✅ **Legitimate Message (Ham)** (Confidence: **{confidence:.2f}%**)")
+
+        st.markdown("#### Class Probabilities")
+        col1, col2 = st.columns(2)
+        col1.metric("Legitimate (Ham)", f"{ham_prob:.2f}%")
+        col2.metric("Spam", f"{spam_prob:.2f}%")
+        st.progress(float(proba[1]), text=f"Spam Probability: {spam_prob:.2f}%")
