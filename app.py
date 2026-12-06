@@ -49,27 +49,43 @@ except FileNotFoundError:
 
 # --- Load NLTK Tools ---
 @st.cache_resource
-def load_nlp_tools():
-    nltk.download("stopwords", quiet=True)
-    nltk.download("wordnet", quiet=True)
-    nltk.download("omw-1.4", quiet=True)
-    return set(stopwords.words("english")), WordNetLemmatizer()
+def load_pipeline():
+    return joblib.load("spam_pipeline.joblib")
 
-stop_words, lemmatizer = load_nlp_tools()
+try:
+    pipeline = load_pipeline()
+except FileNotFoundError:
+    st.error("Required model file (`spam_pipeline.joblib`) was not found. "
+             "Please upload it to the root of your GitHub repository.")
+    st.stop()
 
-# --- Identical Preprocessing Pipeline from Training ---
+SMS_SLANG = {
+    "wkly": "weekly", "comp": "competition", "tkts": "ticket", "tkt": "ticket",
+    "std": "standard", "txt": "text", "txts": "text", "msg": "message",
+    "msgs": "message", "u": "you", "ur": "your", "r": "are", "pls": "please",
+    "plz": "please", "thx": "thanks", "thanx": "thanks", "mins": "minute",
+    "min": "minute", "mob": "mobile", "gr8": "great", "b4": "before",
+    "2day": "today", "2moro": "tomorrow", "tmr": "tomorrow", "tmrw": "tomorrow",
+    "im": "i am", "dont": "do not", "cant": "cannot", "wont": "will not",
+}
+
 def clean_text(text: str) -> str:
-    text = html.unescape(text)
-    text = text.lower()
-    text = re.sub(r"http\S+|www\S+|https\S+|\b\w+\.(?:com|co\.uk|net|org)\b", " urltoken ", text)
-    text = re.sub(r"<.*?>", " ", text)
-    text = re.sub(r"[£$€]\s*\d+(?:[.,]\d+)?", " currencytoken ", text)
-    text = re.sub(r"\b\d{7,}\b", " phonetoken ", text)
-    text = re.sub(r"\b\d{4,6}\b", " shortcodetoken ", text)
-    text = re.sub(r"\d+", " numtoken ", text)
-    text = re.sub(r"[^a-z\s]", " ", text)
-    tokens = [lemmatizer.lemmatize(w) for w in text.split() if w not in stop_words]
-    return " ".join(tokens)
+    text = html.unescape(str(text)).lower()
+    text = re.sub(r'http\S+|www\S+|https\S+|\b[a-z0-9.-]+\.(?:com|co\.uk|net|org|info|biz)\S*', ' urltoken ', text)
+    text = re.sub(r'<.*?>+', ' ', text)
+    text = re.sub(r'[£$€]\s*\d+(?:[.,]\d+)?', ' currencytoken ', text)
+    text = re.sub(r'(\d)([a-z])', r'\1 \2', text)
+    text = re.sub(r'([a-z])(\d)', r'\1 \2', text)
+    text = re.sub(r'\b\d{7,}\b', ' phonetoken ', text)
+    text = re.sub(r'\b(?:19|20)\d{2}\b', ' yeartoken ', text)
+    text = re.sub(r'\b\d{4,6}\b', ' shortcodetoken ', text)
+    text = re.sub(r'\d+', ' numtoken ', text)
+    text = re.sub(r'[^a-z\s]', ' ', text)
+    return ' '.join(
+        lemmatizer.lemmatize(SMS_SLANG.get(w, w))
+        for w in text.split()
+        if SMS_SLANG.get(w, w) not in stop_words and len(SMS_SLANG.get(w, w)) > 1
+    )
 
 # --- Interactive Input & Prediction ---
 # --- Interactive Input & Prediction ---
