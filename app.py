@@ -7,47 +7,25 @@ from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 
 # Must be the first Streamlit command
-st.set_page_config(
-    page_title="SDG 9: SMS Spam Detector",
-    page_icon="📱",
-    layout="centered",
-)
+st.set_page_config(page_title="SDG 9: SMS Spam Detector", page_icon="📱", layout="centered")
 
 # --- UI Header & Problem Description ---
 st.title("📱 SMS Spam Detection")
 st.subheader("SDG 9 — Industry, Innovation and Infrastructure")
 st.markdown(
     """
-    **Problem Description:** Mobile telecommunications networks are one of the critical digital infrastructure 
-    prone to SMS spam and phising message where is highly exposable to mobile users in terms of securit threats.
-    This NLP application automatically 
-    classifies SMS text messages as **Legitimate (Ham)** or **Spam** using TF-IDF feature 
-    extraction and a tuned Logistic Regression classifier.
+    **Problem Description:** Mobile telecommunications networks are critical digital infrastructure
+    that is highly exposed to SMS spam and phishing messages, which are security threats to mobile users.
+    This NLP application automatically classifies SMS text messages as **Legitimate (Ham)** or **Spam**
+    using TF-IDF feature extraction and a tuned Multinomial Naïve Bayes classifier.
     """
 )
-
 st.info(
     "**User Instructions:** Type or paste an SMS text message into the input area below, "
     "then click **Analyze Message** to predict whether the message is legitimate or spam."
 )
 
-# --- Load Saved Vectorizer & Model ---
-@st.cache_resource
-def load_artifacts():
-    model = joblib.load("model.joblib")
-    vectorizer = joblib.load("vectorizer.joblib")
-    return model, vectorizer
-
-try:
-    model, vectorizer = load_artifacts()
-except FileNotFoundError:
-    st.error(
-        "Required model files (`model.joblib` and `vectorizer.joblib`) were not found. "
-        "Please ensure both files are uploaded to the root of your GitHub repository."
-    )
-    st.stop()
-
-# --- Load NLTK Tools ---
+# --- Load Saved Pipeline (TF-IDF + tuned Multinomial NB) ---
 @st.cache_resource
 def load_pipeline():
     return joblib.load("spam_pipeline.joblib")
@@ -59,6 +37,16 @@ except FileNotFoundError:
              "Please upload it to the root of your GitHub repository.")
     st.stop()
 
+# --- Load NLTK Tools (must come before clean_text) ---
+@st.cache_resource
+def load_nlp_tools():
+    nltk.download("stopwords", quiet=True)
+    nltk.download("wordnet", quiet=True)
+    nltk.download("omw-1.4", quiet=True)
+    return set(stopwords.words("english")), WordNetLemmatizer()
+
+stop_words, lemmatizer = load_nlp_tools()
+
 SMS_SLANG = {
     "wkly": "weekly", "comp": "competition", "tkts": "ticket", "tkt": "ticket",
     "std": "standard", "txt": "text", "txts": "text", "msg": "message",
@@ -69,6 +57,7 @@ SMS_SLANG = {
     "im": "i am", "dont": "do not", "cant": "cannot", "wont": "will not",
 }
 
+# --- Identical preprocessing to the notebook ---
 def clean_text(text: str) -> str:
     text = html.unescape(str(text)).lower()
     text = re.sub(r'http\S+|www\S+|https\S+|\b[a-z0-9.-]+\.(?:com|co\.uk|net|org|info|biz)\S*', ' urltoken ', text)
@@ -88,8 +77,6 @@ def clean_text(text: str) -> str:
     )
 
 # --- Interactive Input & Prediction ---
-# --- Interactive Input & Prediction ---
-# --- Interactive Input & Prediction ---
 user_input = st.text_area(
     label="Enter or paste SMS text:",
     height=150,
@@ -101,30 +88,7 @@ if st.button("Analyze Message", type="primary"):
         st.warning("⚠️ Please enter or paste an SMS message before submitting.")
     else:
         cleaned = clean_text(user_input)
-        features = vectorizer.transform([cleaned])
-        prediction = model.predict(features)[0]
-
-        st.divider()
-        st.subheader("Prediction Result")
-
-        if hasattr(model, "predict_proba"):
-            proba = model.predict_proba(features)[0]
-            ham_prob = proba[0] * 100
-            spam_prob = proba[1] * 100
-            confidence = max(ham_prob, spam_prob)
-
-            if prediction == 1:
-                st.error(f"🚨 **Spam Message Detected** (Confidence: **{confidence:.2f}%**)")
-            else:
-                st.success(f"✅ **Legitimate Message (Ham)** (Confidence: **{confidence:.2f}%**)")
-
-            st.markdown("#### Class Probabilities")
-            col1, col2 = st.columns(2)
-            col1.metric("Legitimate (Ham)", f"{ham_prob:.2f}%")
-            col2.metric("Spam", f"{spam_prob:.2f}%")
-            st.progress(float(proba[1]), text=f"Spam Probability: {spam_prob:.2f}%")
-        else:
-            if prediction == 1:
-                st.error("🚨 **Spam Message Detected**")
-            else:
-                st.success("✅ **Legitimate Message (Ham)**")
+        prediction = pipeline.predict([cleaned])[0]
+        proba = pipeline.predict_proba([cleaned])[0]
+        ham_prob, spam_prob = proba[0] * 100, proba[1] * 100
+        confidence = max(ham_prob,
